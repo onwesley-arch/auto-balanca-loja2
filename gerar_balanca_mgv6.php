@@ -1,0 +1,71 @@
+<?php
+/**
+ * AUTOMATIZACAO - Gerador do arquivo de balanca MGV6 (Toledo) a partir do CISS (ODBC/DB2).
+ * Projeto independente, executado pelo Agendador de Tarefas do Windows.
+ */
+
+$raiz = __DIR__; // C:\xampp\htdocs\AUTOMATIZACAO
+$env = array();
+if (file_exists($raiz . '/.env')) {
+    foreach (file($raiz . '/.env', FILE_IGNORE_NEW_LINES) as $linha) {
+        $linha = trim($linha);
+        if ($linha === '' || $linha[0] === '#' || strpos($linha, '=') === false) continue;
+        list($k, $v) = explode('=', $linha, 2);
+        $env[trim($k)] = trim($v);
+    }
+}
+$dsn = $env['DB_DSN'] ?? 'CISSODBC';
+$dbu = $env['DB_USER'] ?? 'INFOMAKER';
+$dbp = $env['DB_PASS'] ?? '';
+
+$c = @odbc_connect($dsn, $dbu, $dbp);
+if (!$c) { fwrite(STDERR, "FALHA NA CONEXAO ODBC: " . odbc_errormsg() . "\n"); exit(1); }
+
+$sql = "
+SELECT g.IDCODBARPROD, g.IDPRODUTO, g.IDSUBPRODUTO, e.VALPRECO, e.FLAGPROMOCAO, e.DTALTERACAOPRECO, g.DIASVALIDADE,
+       p.DESCRCOMPRODUTO, g.DESCRRESPRODUTO, p.EMBALAGEMSAIDA, p.EMBALAGEMENTRADA, p.IDSECAO, p.IDGRUPO, g.FLAGINATIVO, g.FLAGEXPBALANCAGRADE
+FROM DBA.PRODUTO_GRADE g
+JOIN DBA.PRODUTO p ON p.IDPRODUTO = g.IDPRODUTO
+JOIN DBA.PRODUTO_EVOLUCAO_PRECOS e ON e.IDPRODUTO = g.IDPRODUTO AND e.IDSUBPRODUTO = g.IDSUBPRODUTO AND e.IDEMPRESA = 1
+WHERE p.FLAGEXPBALANCA = 'T' AND g.FLAGEXPBALANCAGRADE = 'T' AND g.FLAGINATIVO = 'F'
+ORDER BY g.IDCODBARPROD, g.IDSUBPRODUTO
+";
+$r = @odbc_exec($c, $sql);
+if (!$r) { fwrite(STDERR, "FALHA SQL: " . odbc_errormsg($c) . "\n"); exit(1); }
+
+$latest = array();
+while ($row = odbc_fetch_array($r)) {
+    $key = $row['IDPRODUTO'] . '|' . $row['IDSUBPRODUTO'];
+    if (!isset($latest[$key]) || strcmp((string)$row['DTALTERACAOPRECO'], (string)$latest[$key]['DTALTERACAOPRECO']) > 0) {
+        $latest[$key] = $row;
+    }
+}
+
+$linhas = array();
+foreach ($latest as $row) {
+    $plu = str_pad((string)$row['IDCODBARPROD'], 6, '0', STR_PAD_LEFT);
+    $preco = (float)str_replace(',', '.', (string)$row['VALPRECO']);
+    $precoStr = str_pad((string)(int)round($preco * 100), 6, '0', STR_PAD_LEFT);
+    $val = (int)$row['DIASVALIDADE'];
+    $valStr = str_pad((string)$val, 3, '0', STR_PAD_LEFT);
+    $unit = (strtoupper((string)$row['EMBALAGEMSAIDA']) === 'KG') ? '0' : '1';
+    $desc = trim((string)$row['DESCRRESPRODUTO']);
+    $desc = preg_replace('/\s+/', ' ', $desc);
+    if (strlen($desc) > 50) { $desc = substr($desc, 0, 50); }
+    $desc = str_pad($desc, 50, ' ', STR_PAD_RIGHT);
+
+    $flags = '000000000000000000000000000000000000000000000';
+    $flags[13] = ($val > 0) ? '1' : '0';
+    $flags[14] = '1';
+
+    $linhas[] = '01' . $unit . $plu . $precoStr . $valStr . $desc . $flags;
+}
+
+// Pasta de saida configuravel (leitura do .env)
+$dirSaida = $env['DIR_SAIDA'] ?? $raiz . '/output';
+@mkdir($dirSaida, 0777, true);
+$conteudo = implode("\n", $linhas) . "\n";
+file_put_contents($dirSaida . '/ITENSMGV.txt', $conteudo);
+
+echo "Destino: " . $dirSaida . " | Registros: " . count($linhas) . "\n";
+echo "Registros gerados: " . count($linhas) . "\n";
