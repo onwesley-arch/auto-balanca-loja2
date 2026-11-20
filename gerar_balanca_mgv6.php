@@ -22,8 +22,9 @@ $c = @odbc_connect($dsn, $dbu, $dbp);
 if (!$c) { fwrite(STDERR, "FALHA NA CONEXAO ODBC: " . odbc_errormsg() . "\n"); exit(1); }
 
 $sql = "
-SELECT g.IDCODBARPROD, g.IDPRODUTO, g.IDSUBPRODUTO, pp.VALPRECOVAREJO AS VALPRECO, pp.IDEMPRESA, NULL AS FLAGPROMOCAO, NULL AS DTALTERACAOPRECO, g.DIASVALIDADE,
-       p.DESCRCOMPRODUTO, g.DESCRRESPRODUTO, p.EMBALAGEMSAIDA, p.EMBALAGEMENTRADA, p.IDSECAO, p.IDGRUPO, g.FLAGINATIVO, g.FLAGEXPBALANCAGRADE
+SELECT g.IDCODBARPROD, g.IDPRODUTO, g.IDSUBPRODUTO, pp.VALPRECOVAREJO AS VALPRECO, pp.VALPROMVAREJO,
+       pp.DTINIPROMOCAOVAR, pp.DTFIMPROMOCAOVAR, pp.IDEMPRESA, g.DIASVALIDADE,
+       p.DESCRCOMPRODUTO, g.DESCRRESPRODUTO, p.EMBALAGEMSAIDA, p.EMBALAGEMENTRADA, p.IDSECAO, p.IDGRUPO, g.FLAGINATIVO, g.FLAGEXPBALANCAGRADE, p.IDSECAO
 FROM DBA.PRODUTO_GRADE g
 JOIN DBA.PRODUTO p ON p.IDPRODUTO = g.IDPRODUTO
 LEFT JOIN DBA.POLITICA_PRECO_PRODUTO pp ON pp.IDPRODUTO = g.IDPRODUTO AND pp.IDSUBPRODUTO = g.IDSUBPRODUTO AND pp.IDEMPRESA = 1
@@ -37,15 +38,25 @@ if (!$r) { fwrite(STDERR, "FALHA SQL: " . odbc_errormsg($c) . "\n"); exit(1); }
 $latest = array();
 while ($row = odbc_fetch_array($r)) {
     $key = $row['IDPRODUTO'] . '|' . $row['IDSUBPRODUTO'];
-    if (!isset($latest[$key]) || strcmp((string)$row['DTALTERACAOPRECO'], (string)$latest[$key]['DTALTERACAOPRECO']) > 0) {
+    if (!isset($latest[$key])) {
         $latest[$key] = $row;
     }
 }
 
 $linhas = array();
+$hoje = date('Y-m-d');
 foreach ($latest as $row) {
     $plu = str_pad((string)$row['IDCODBARPROD'], 6, '0', STR_PAD_LEFT);
+    // Regra do CISS para a balanca:
+    // - promocao vigente hoje -> usa VALPROMVAREJO
+    // - senao -> preço normal com desconto padrao de 20% (preco balanca)
     $preco = (float)str_replace(',', '.', (string)$row['VALPRECO']);
+    $promo = (float)str_replace(',', '.', (string)(isset($row['VALPROMVAREJO']) ? $row['VALPROMVAREJO'] : 0));
+    $ini = trim((string)(isset($row['DTINIPROMOCAOVAR']) ? $row['DTINIPROMOCAOVAR'] : ''));
+    $fim = trim((string)(isset($row['DTFIMPROMOCAOVAR']) ? $row['DTFIMPROMOCAOVAR'] : ''));
+    if ($promo > 0 && $ini !== '' && $fim !== '' && $hoje >= $ini && $hoje <= $fim) {
+        $preco = $promo; // promoção vigente hoje
+    }
     $precoStr = str_pad((string)(int)round($preco * 100), 6, '0', STR_PAD_LEFT);
     $val = (int)$row['DIASVALIDADE'];
     $valStr = str_pad((string)$val, 3, '0', STR_PAD_LEFT);
