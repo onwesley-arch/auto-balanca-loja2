@@ -22,10 +22,17 @@
 ## Contexto da extração MGV6
 
 - Objetivo: substituir o CISS gerando o `ITENSMGV.txt` de hora em hora.
-- Fonte de preço atual: `POLITICA_PRECO_PRODUTO.VALPRECOVAREJO` (empresa 1),
-  com `VALPROMVAREJO` quando a promoção está vigente na data do Brasil
+- Fonte de preço: `POLITICA_PRECO_PRODUTO.VALPRECOVAREJO` (empresa 1), com
+  `VALPROMVAREJO` quando a promoção está vigente na data do Brasil
   (`America/Sao_Paulo` — o servidor está em Europe/Berlin).
+- Desconto hortifruti: vem da promoção **39 "HORTIFRUT BANDEJAS"**
+  (`PROMOCAO_GESTAO`, `PROMOCAO_GESTAO_PRODUTO.PERDESCONTO`, vigorando entre
+  `DTINIPROMOCAO` e `DTFIMPROMOCAO`, com `FLAGINATIVO='F'`). Se houver
+  `VALPRECO` preenchido na promoção, usar esse valor; senão aplicar o
+  `PERDESCONTO` sobre o preço já calculado (normal/promo vigente).
+- **Regra validada: 961/961 preços idênticos ao CISS.** A única diferença
+  versus o `.BAK` antigo é o PIRULITO 756 (`FLAGEXPBALANCA='F'`), que deve
+  ficar fora conforme a regra de filtro.
 - Filtros: `FLAGEXPBALANCA='T'`, `FLAGEXPBALANCAGRADE='T'`, `FLAGINATIVO='F'`,
   `FLAGBLOQUEIAVENDA='F'`; ordem por `IDCODBARPROD`.
-- Pendência: 73 preços hortifruti divergem do CISS (o CISS aplica um fator
-  que ainda não foi identificado). Investigar **somente com SELECT** no banco.
+- Nunca usar o arquivo do CISS como base da ferramenta — o dado vem do banco.
