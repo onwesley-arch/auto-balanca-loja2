@@ -25,7 +25,8 @@ $sql = "
 SELECT g.IDCODBARPROD, g.IDPRODUTO, g.IDSUBPRODUTO, pp.VALPRECOVAREJO AS VALPRECO, pp.VALPROMVAREJO,
        pp.DTINIPROMOCAOVAR, pp.DTFIMPROMOCAOVAR, pp.IDEMPRESA, g.DIASVALIDADE,
        p.DESCRCOMPRODUTO, g.DESCRRESPRODUTO, p.EMBALAGEMSAIDA, p.EMBALAGEMENTRADA, p.IDSECAO, p.IDGRUPO, g.FLAGINATIVO, g.FLAGEXPBALANCAGRADE, p.IDSECAO,
-       pgp.PERDESCONTO, pgp.VALPRECO AS VALPRECOPROMO, pg.DTINIPROMOCAO, pg.DTFIMPROMOCAO
+       pgp.PERDESCONTO, pgp.VALPRECO AS VALPRECOPROMO, pg.DTINIPROMOCAO, pg.DTFIMPROMOCAO,
+       p.FLAGIMPRIMEDATAEMBALAGEM, g.FLAGIMPRIMEDATAEMBALAGEMGRADE
 FROM DBA.PRODUTO_GRADE g
 JOIN DBA.PRODUTO p ON p.IDPRODUTO = g.IDPRODUTO
 LEFT JOIN DBA.POLITICA_PRECO_PRODUTO pp ON pp.IDPRODUTO = g.IDPRODUTO AND pp.IDSUBPRODUTO = g.IDSUBPRODUTO AND pp.IDEMPRESA = 1
@@ -71,14 +72,17 @@ foreach ($latest as $row) {
     $val = (int)$row['DIASVALIDADE'];
     $valStr = str_pad((string)$val, 3, '0', STR_PAD_LEFT);
     $unit = (strtoupper((string)$row['EMBALAGEMSAIDA']) === 'KG') ? '0' : '1';
+    // O CISS mantem a descricao exatamente como esta no banco (inclusive espacos duplos).
     $desc = trim((string)$row['DESCRRESPRODUTO']);
-    $desc = preg_replace('/\s+/', ' ', $desc);
     if (strlen($desc) > 50) { $desc = substr($desc, 0, 50); }
     $desc = str_pad($desc, 50, ' ', STR_PAD_RIGHT);
 
+    // flags[13] = DV (imprime data de validade) | flags[14] = DE (imprime data de embalagem)
     $flags = '000000000000000000000000000000000000000000000';
     $flags[13] = ($val > 0) ? '1' : '0';
-    $flags[14] = '1';
+    $imprimeEmb = (trim((string)(isset($row['FLAGIMPRIMEDATAEMBALAGEM']) ? $row['FLAGIMPRIMEDATAEMBALAGEM'] : '')) === 'T'
+        || trim((string)(isset($row['FLAGIMPRIMEDATAEMBALAGEMGRADE']) ? $row['FLAGIMPRIMEDATAEMBALAGEMGRADE'] : '')) === 'T');
+    $flags[14] = $imprimeEmb ? '1' : '0';
 
     $linhas[] = '01' . $unit . $plu . $precoStr . $valStr . $desc . $flags;
 }
