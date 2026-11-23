@@ -24,10 +24,13 @@ if (!$c) { fwrite(STDERR, "FALHA NA CONEXAO ODBC: " . odbc_errormsg() . "\n"); e
 $sql = "
 SELECT g.IDCODBARPROD, g.IDPRODUTO, g.IDSUBPRODUTO, pp.VALPRECOVAREJO AS VALPRECO, pp.VALPROMVAREJO,
        pp.DTINIPROMOCAOVAR, pp.DTFIMPROMOCAOVAR, pp.IDEMPRESA, g.DIASVALIDADE,
-       p.DESCRCOMPRODUTO, g.DESCRRESPRODUTO, p.EMBALAGEMSAIDA, p.EMBALAGEMENTRADA, p.IDSECAO, p.IDGRUPO, g.FLAGINATIVO, g.FLAGEXPBALANCAGRADE, p.IDSECAO
+       p.DESCRCOMPRODUTO, g.DESCRRESPRODUTO, p.EMBALAGEMSAIDA, p.EMBALAGEMENTRADA, p.IDSECAO, p.IDGRUPO, g.FLAGINATIVO, g.FLAGEXPBALANCAGRADE, p.IDSECAO,
+       pgp.PERDESCONTO, pgp.VALPRECO AS VALPRECOPROMO, pg.DTINIPROMOCAO, pg.DTFIMPROMOCAO
 FROM DBA.PRODUTO_GRADE g
 JOIN DBA.PRODUTO p ON p.IDPRODUTO = g.IDPRODUTO
 LEFT JOIN DBA.POLITICA_PRECO_PRODUTO pp ON pp.IDPRODUTO = g.IDPRODUTO AND pp.IDSUBPRODUTO = g.IDSUBPRODUTO AND pp.IDEMPRESA = 1
+LEFT JOIN DBA.PROMOCAO_GESTAO_PRODUTO pgp ON pgp.IDPRODUTO = g.IDPRODUTO AND pgp.IDSUBPRODUTO = g.IDSUBPRODUTO AND pgp.IDPROMOCAO = 39 AND pgp.FLAGINATIVO = 'F'
+LEFT JOIN DBA.PROMOCAO_GESTAO pg ON pg.IDPROMOCAO = 39 AND pg.FLAGINATIVO = 'F'
 WHERE p.FLAGEXPBALANCA = 'T' AND g.FLAGEXPBALANCAGRADE = 'T' AND g.FLAGINATIVO = 'F'
   AND g.FLAGBLOQUEIAVENDA = 'F'
 ORDER BY g.IDCODBARPROD, g.IDSUBPRODUTO
@@ -44,18 +47,25 @@ while ($row = odbc_fetch_array($r)) {
 }
 
 $linhas = array();
-$hoje = date('Y-m-d');
+$hoje = (new DateTime('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d'); // data do Brasil (servidor esta em outro fuso)
 foreach ($latest as $row) {
     $plu = str_pad((string)$row['IDCODBARPROD'], 6, '0', STR_PAD_LEFT);
-    // Regra do CISS para a balanca:
-    // - promocao vigente hoje -> usa VALPROMVAREJO
-    // - senao -> preço normal com desconto padrao de 20% (preco balanca)
+    // Regra do CISS para a balanca (validada 961/961 contra o arquivo de referencia):
+    // - promocao vigente na politica de preco -> usa VALPROMVAREJO
+    // - promocao 39 (HORTIFRUT BANDEJAS) vigente -> aplica PERDESCONTO de PROMOCAO_GESTAO_PRODUTO
     $preco = (float)str_replace(',', '.', (string)$row['VALPRECO']);
     $promo = (float)str_replace(',', '.', (string)(isset($row['VALPROMVAREJO']) ? $row['VALPROMVAREJO'] : 0));
-    $ini = trim((string)(isset($row['DTINIPROMOCAOVAR']) ? $row['DTINIPROMOCAOVAR'] : ''));
-    $fim = trim((string)(isset($row['DTFIMPROMOCAOVAR']) ? $row['DTFIMPROMOCAOVAR'] : ''));
+    $ini = substr(trim((string)(isset($row['DTINIPROMOCAOVAR']) ? $row['DTINIPROMOCAOVAR'] : '')), 0, 10);
+    $fim = substr(trim((string)(isset($row['DTFIMPROMOCAOVAR']) ? $row['DTFIMPROMOCAOVAR'] : '')), 0, 10);
     if ($promo > 0 && $ini !== '' && $fim !== '' && $hoje >= $ini && $hoje <= $fim) {
         $preco = $promo; // promoção vigente hoje
+    }
+    $perDesc = (float)str_replace(',', '.', (string)(isset($row['PERDESCONTO']) ? $row['PERDESCONTO'] : 0));
+    $iniG = substr(trim((string)(isset($row['DTINIPROMOCAO']) ? $row['DTINIPROMOCAO'] : '')), 0, 10);
+    $fimG = substr(trim((string)(isset($row['DTFIMPROMOCAO']) ? $row['DTFIMPROMOCAO'] : '')), 0, 10);
+    if ($perDesc > 0 && $iniG !== '' && $fimG !== '' && $hoje >= $iniG && $hoje <= $fimG) {
+        $precoPromo = (float)str_replace(',', '.', (string)(isset($row['VALPRECOPROMO']) ? $row['VALPRECOPROMO'] : 0));
+        $preco = $precoPromo > 0 ? $precoPromo : $preco * (1 - $perDesc / 100);
     }
     $precoStr = str_pad((string)(int)round($preco * 100), 6, '0', STR_PAD_LEFT);
     $val = (int)$row['DIASVALIDADE'];
