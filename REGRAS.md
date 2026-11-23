@@ -35,4 +35,10 @@
   ficar fora conforme a regra de filtro.
 - Filtros: `FLAGEXPBALANCA='T'`, `FLAGEXPBALANCAGRADE='T'`, `FLAGINATIVO='F'`,
   `FLAGBLOQUEIAVENDA='F'`; ordem por `IDCODBARPROD`.
+- Descrição: manter **exatamente** como vem de `DESCRRESPRODUTO` (inclusive
+  espaços duplos) — não colapsar espaços.
+- Flags: `DV` = `DIASVALIDADE > 0`; `DE` = `FLAGIMPRIMEDATAEMBALAGEM='T'` ou
+  `FLAGIMPRIMEDATAEMBALAGEMGRADE='T'` (validado 961/961).
 - Nunca usar o arquivo do CISS como base da ferramenta — o dado vem do banco.
+- Atenção: `\\servidor\TOLEDO\ITENSMGV.BAK` é reescrito pelo programa da balança;
+  comparar preços por código, não por linha/posição.
