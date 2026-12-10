@@ -1,0 +1,195 @@
+============================================
+AUTO 2.0 - Exportação Balança Toledo
+Versão: 2.3 | Data: 07/12/2026
+============================================
+
+DESCRIÇÃO:
+----------
+Gera arquivo MGV6 para balança Toledo replicando a lógica do CISS
+(Exportação Açougue/Produtos → Exportar Balança Toledo).
+
+DIFERENCIAL: Roda como single binary 32-bit, usa usuário read-only
+INFOMAKER (sem precisar de GRANT EXECUTE em functions), compatível
+com o DSN existente do CISS (CISSODBC).
+
+
+ARQUIVOS NECESSÁRIOS:
+---------------------
+C:\Users\DP FISCAL 01\Documents\auto2.0\
+├── auto2.exe                 ← EXECUTÁVEL 32-bit (2.8 MB) - RODE ESTE
+├── config.env                ← CONFIGURAÇÃO (edite antes de rodar)
+├── run_auto2.bat             ← EXECUÇÃO INTERATIVA (clique 2x)
+├── run_auto2_scheduler.bat   ← EXECUÇÃO PELO AGENDADOR (sem pause)
+├── main.go                   ← CÓDIGO FONTE
+├── auto2_old_backup.exe      ← BINÁRIO ANTIGO (backup, não usar)
+├── auto2_log.txt             ← LOG GERADO PELOS .BAT (rotaciona em .old)
+├── auto2_execucao.log        ← DETALHES DO PROGRAMA (gerado pelo auto2.exe)
+└── LEIAME.txt                ← ESTE ARQUIVO
+
+
+ARQUIVO DE REFERÊNCIA (OPCIONAL):
+---------------------------------
+ItensMgv ciss.txt (em C:\toledo\ ou na mesma pasta do auto2.exe)
+  - Usado para herdar tabela de preço (9003, 9005...) e flags dos itens.
+  - Se não existir, o programa NÃO falha: reaproveita a exportação
+    anterior (OUTPUT_PATH) como referência e, na primeira execução,
+    usa a tabela 9003 e as flags padrão.
+  - O caminho pode ser alterado por CISS_REF_PATH no config.env.
+
+
+PRÉ-REQUISITOS:
+---------------
+✓ Windows 7/10/11/Server (32 ou 64-bit)
+✓ CISS instalado (garante driver IBM DB2 ODBC 32-bit)
+✓ DSN "CISSODBC" configurado no ODBC 32-bit
+  (C:\Windows\SysWOW64\odbcad32.exe)
+  - DSN de Usuário: funciona com a tarefa "Executar somente quando o
+    usuário estiver conectado"
+  - DSN de Sistema: necessário para "Executar estando o usuário
+    conectado ou não"
+✓ Usuário INFOMAKER com senha válida (read-only)
+✓ Pasta C:\toledo\ existe (ou altere OUTPUT_PATH no config.env)
+
+
+CONFIGURAÇÃO (config.env):
+--------------------------
+1. Abra config.env no Notepad
+2. Verifique/ajuste apenas se necessário:
+   - DB_DSN: DSN=CISSODBC;UID=INFOMAKER;PWD=...;CURRENTSCHEMA=DBA;
+   - DB_EMPRESA: 2 (padrão)
+   - DB_PROMO_39: false (padrão para empresa 2)
+   - OUTPUT_PATH: C:\toledo\ITENSMGV.txt
+3. Salve
+
+
+EXECUÇÃO:
+---------
+Opção A (simples): Duplo clique em run_auto2.bat
+Opção B (cmd):     cd C:\Users\DP FISCAL 01\Documents\auto2.0 && run_auto2.bat
+Opção C (direto):  auto2.exe
+Opção D (Agendador de Tarefas): run_auto2_scheduler.bat
+   - entra na própria pasta, grava log em auto2_log.txt e não usa pause
+
+
+SAÍDA ESPERADA:
+---------------
+Log (auto2_log.txt):
+  [data hora] Iniciando AUTO 2.0 (agendador) em "C:\Auto\"
+  2026/12/07 11:42:04 === AUTO 2.0 - Exportacao ITENSMGV (Formato CISS 113 chars) ===
+  2026/12/07 11:42:04 Configuracao: DSN=DSN=CISSODBC;UID=INFOMAKER;PWD=***;..., EmpresaID=2, Output=C:\toledo\ITENSMGV.txt
+  2026/12/07 11:42:04 Referencia CISS (C:\toledo\ItensMgv ciss.txt): 925 itens
+  2026/12/07 11:42:04 Exportacao anterior (C:\toledo\ITENSMGV.txt): 1 bases reaproveitadas
+  2026/12/07 11:42:04 Conexao ODBC OK
+  2026/12/07 11:42:04 Itens recuperados do banco: 966
+  2026/12/07 11:42:04 Processamento: mantidos=925 corrigidos=9 filtrados_preco=41 adicionados_ciss=1 total=926
+  2026/12/07 11:42:04 Concluido em XXXms. Arquivo: C:\toledo\ITENSMGV.txt | Registros: 926
+  [data hora] Finalizado com codigo 0
+
+Sem o arquivo CISS, as duas primeiras linhas viram:
+  Aviso: referencia CISS indisponivel (...). Seguindo com a exportacao anterior como referencia.
+  Exportacao anterior (...): 926 bases reaproveitadas
+
+Arquivo gerado: C:\toledo\ITENSMGV.txt (formato CISS/Toledo, 113 caracteres por linha, CRLF)
+  Cada linha = 1 produto (código, tabela de preço, descrição, flags)
+
+
+LÓGICA IMPLEMENTADA:
+--------------------
+✓ Query baseada no PHP validado (922 itens = CISS referência)
+✓ Tabelas: PRODUTO_GRADE + PRODUTO + POLITICA_PRECO_PRODUTO
+✓ Filtros: FLAGEXPBALANCA='T', FLAGEXPBALANCAGRADE='T', INATIVO='F', BLOQUEIAVENDA='F'
+✓ Preço: VALPRECOVAREJO (base) + VALPROMVAREJO (promo vigente por data)
+✓ Promoção 39 (HORTIFRUT): desabilitada para empresa 2 (DB_PROMO_39=false)
+✓ Deduplicação: por IDPRODUTO|IDSUBPRODUTO (pega primeiro - ORDER BY IDCODBARPROD)
+✓ Código do item: 01 + tipo (100=UN / 000=KG) + barra(4) + preço×10(5)
+✓ Tabela de preço e flags herdadas da referência CISS e/ou da exportação anterior
+
+
+POR QUE FUNCIONA COM INFOMAKER (READ-ONLY):
+-------------------------------------------
+- NÃO usa function UF_PROMOCAO_GESTAO (precisa GRANT EXECUTE)
+- USA apenas SELECT em tabelas: PRODUTO_GRADE, PRODUTO, POLITICA_PRECO_PRODUTO
+- INFOMAKER tem SELECT nessas tabelas (padrão CISS)
+
+
+SOLUÇÃO DE PROBLEMAS:
+---------------------
+Erro "Data source name not found":
+  → Verifique DSN "CISSODBC" no ODBC 32-bit (SysWOW64\odbcad32.exe)
+
+Erro "USERNAME AND/OR PASSWORD INVALID":
+  → Confira UID/PWD no config.env (USUARIO INFOMAKER, senha definida no CISS)
+
+Erro "Authorization ID does not have privilege":
+  → Usuário sem permissão. Use INFOMAKER (read-only) ou dê GRANT EXECUTE
+     em DBA.UF_PROMOCAO_GESTAO para o usuário.
+
+Arquivo vazio / poucos itens:
+  → Verifique DB_EMPRESA (2), DB_PROMO_39 (false), filtros de seção
+
+Tarefa agendada termina com 0x1:
+  → Use run_auto2_scheduler.bat (entra na própria pasta e não usa pause).
+  → O motivo real aparece em auto2_log.txt e auto2_execucao.log.
+
+"Erro ao carregar referencia CISS: The system cannot find the file specified":
+  → Na v2.2 isso não é mais fatal: o programa avisa e usa a exportação
+     anterior como referência. Para manter a fidelidade total, copie o
+     ItensMgv ciss.txt para C:\toledo\ ou para a pasta do auto2.exe
+     (ou ajuste CISS_REF_PATH no config.env).
+
+panic: time: missing Location in call to Time.In:
+  → Corrigido na v2.1: base de fusos embutida (time/tzdata) + fallback UTC-3.
+
+Para diagnosticar qualquer execução, abra auto2_execucao.log na pasta do
+auto2.exe: ele registra as mesmas mensagens do console, mesmo quando o
+programa é iniciado por duplo clique ou pelo Agendador.
+
+
+RECOMPILAR (se necessário):
+---------------------------
+Requisitos: Go 1.23+ (a pasta do Go precisa estar no PATH)
+cd C:\Users\DP FISCAL 01\Documents\auto2.0
+$env:GOOS="windows"; $env:GOARCH="386"; $env:CGO_ENABLED="0"
+$env:GOPROXY="off"; $env:GOSUMDB="off"; $env:GOFLAGS="-mod=mod"
+go build -trimpath -ldflags="-s -w" -o auto2.exe .
+go vet .
+
+
+IMPLANTAÇÃO NA MÁQUINA DA BALANÇA (C:\Auto):
+--------------------------------------------
+1. Parar a tarefa no Agendador de Tarefas.
+2. Copiar auto2.exe, config.env, run_auto2_scheduler.bat para C:\Auto\
+3. Agendador → Ação:
+   cmd.exe /c ""C:\Auto\run_auto2_scheduler.bat""
+   (não é necessário preencher "Iniciar em")
+4. Executar a tarefa manualmente e conferir:
+   - C:\Auto\auto2_log.txt → "Finalizado com codigo 0"
+   - C:\toledo\ITENSMGV.txt → 926 linhas de 113 caracteres
+5. O arquivo ITENSMGV.txt anterior é usado como referência secundária
+   (herda tabela de preço/flags de itens ainda não presentes no CISS).
+   O ItensMgv ciss.txt é opcional: se existir em C:\toledo\ ou em C:\Auto\,
+   o programa usa; se não, segue com a exportação anterior.
+6. Detalhes de qualquer execução ficam em C:\Auto\auto2_execucao.log.
+
+
+HISTÓRICO:
+----------
+v2.3 (07/12/2026): Corrige a comparação de datas de promoção (o banco devolve
+                   "2026-12-07T00:00:00-03:00"; a promoção do próprio dia
+                   inicial era ignorada). Resultado agora idêntico ao CISS.
+v2.2 (07/12/2026): Arquivo CISS passa a ser opcional (não derruba a execução),
+                   busca o CISS também na pasta do executável e grava log
+                   próprio (auto2_execucao.log) ao lado do auto2.exe
+v2.1 (07/12/2026): Corrige panic de fuso (time/tzdata), código de 14 dígitos
+                   (01+tipo+barra+preço), saída 113 chars CRLF igual ao CISS,
+                   referência secundária do ITENSMGV anterior, senha mascarada
+v2.0 (04/12/2026): Single binary 32-bit, usuário INFOMAKER, query PHP validada
+v1.0 (PHP): Script original gerar_balanca_mgv6.php (funcional, requer PHP+ODBC)
+
+
+CONTATO/SUPORTE:
+----------------
+Código fonte: main.go (legível, comentado)
+Query SQL: dentro de main.go (const queryBalanca)
+Logs: auto2_execucao.log (detalhes) e auto2_log.txt (dos .bat)
+============================================
